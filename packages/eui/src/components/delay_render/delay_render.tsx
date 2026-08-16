@@ -6,66 +6,51 @@
  * Side Public License, v 1.
  */
 
-import { Component, PropsWithChildren } from 'react';
+import React, { useEffect, useRef, useState, useCallback, ReactNode } from 'react';
 
-export interface EuiDelayRenderProps extends PropsWithChildren {
+export interface EuiDelayRenderProps {
   delay: number;
+  children?: ReactNode;
 }
 
-interface EuiDelayRenderState {
-  toggle: boolean;
-}
+export const EuiDelayRender = ({ delay = 500, children }: EuiDelayRenderProps) => {
+  const toBeDelayed = useRef(true);
+  const delayID = useRef<number | undefined>();
+  const wasTimerFired = useRef(false);
+  const [, forceUpdate] = useState(0);
 
-export class EuiDelayRender extends Component<
-  EuiDelayRenderProps,
-  EuiDelayRenderState
-> {
-  static defaultProps = {
-    delay: 500,
-  };
+  const stopDelaying = useCallback(() => {
+    window.clearTimeout(delayID.current);
+    toBeDelayed.current = false;
+    wasTimerFired.current = true;
+    forceUpdate((n) => n + 1);
+  }, []);
 
-  private delayID: number | undefined;
-  private toBeDelayed: boolean = true;
+  const startDelaying = useCallback(() => {
+    window.clearTimeout(delayID.current);
+    toBeDelayed.current = true;
+    delayID.current = window.setTimeout(stopDelaying, delay);
+  }, [delay, stopDelaying]);
 
-  constructor(props: EuiDelayRenderProps) {
-    super(props);
-    this.state = {
-      toggle: false,
+  // componentDidMount — start the initial delay
+  useEffect(() => {
+    startDelaying();
+    return () => {
+      window.clearTimeout(delayID.current);
     };
-  }
+  }, [startDelaying]);
 
-  shouldUpdate() {
-    this.setState(({ toggle }) => ({ toggle: !toggle }));
-  }
-
-  startDelaying = () => {
-    window.clearTimeout(this.delayID);
-    this.toBeDelayed = true;
-    this.delayID = window.setTimeout(this.stopDelaying, this.props.delay);
-  };
-  stopDelaying = () => {
-    window.clearTimeout(this.delayID);
-    this.toBeDelayed = false;
-    this.shouldUpdate();
-  };
-
-  componentDidMount() {
-    this.startDelaying();
-  }
-  shouldComponentUpdate() {
-    if (this.toBeDelayed) {
-      this.startDelaying();
+  // shouldComponentUpdate + componentDidUpdate combined
+  // - If the timer just fired (wasTimerFired): set toBeDelayed back to true (componentDidUpdate)
+  // - If toBeDelayed is true (external re-render while delayed): restart the timer
+  useEffect(() => {
+    if (wasTimerFired.current) {
+      wasTimerFired.current = false;
+      toBeDelayed.current = true;
+    } else if (toBeDelayed.current) {
+      startDelaying();
     }
-    return true;
-  }
-  componentWillUnmount() {
-    this.stopDelaying();
-  }
-  componentDidUpdate() {
-    this.toBeDelayed = true;
-  }
+  });
 
-  render() {
-    return !this.toBeDelayed ? this.props.children : null;
-  }
-}
+  return !toBeDelayed.current ? <>{children}</> : null;
+};
